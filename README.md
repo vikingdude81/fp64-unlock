@@ -1,188 +1,157 @@
-# The FP64 Unlock: float64 linear algebra on consumer GPUs
+# The FP64 Unlock: Benchmarking and Validating Tensor-Core FP64 Emulation on Consumer GPUs
 
-A practical guide to NVIDIA's Ozaki-style FP64 emulation (the "64-bit unlock"
-on GeForce cards), a from-scratch implementation that runs on any GPU with int8
-tensor cores, and the one verification protocol that actually certifies it
-works.
+A practical, measurement-first guide to NVIDIA cuBLAS's Ozaki-style FP64 emulation (colloquially the "64-bit unlock" on GeForce cards — note this is *software emulation on integer tensor cores*, not a hardware FP64 unlock), a from-scratch PyTorch implementation of the scheme, a layered validation protocol with registered failure modes, and benchmarks across six boards (five SKUs).
 
-All numbers below were measured by us on 2026-12-18 with `bench.py` on five
-cards across four architectures. Reproduction instructions at the bottom; raw
-JSONL evidence in `evidence/`.
+Everything below is our own measurement (2026-12-18, `bench.py`), with hardware named, driver versions stated, and raw JSONL in `evidence/`. An independent review of an earlier draft is archived at `review_chatgpt_2026-12-18.txt`; the text here incorporates its corrections.
 
-## TL;DR — vendor path (zero code changes)
+## TL;DR — vendor path (no application code changes for cuBLAS-backed ops)
 
-NVIDIA cuBLAS 13.0u2+ ships Ozaki-based fixed-point FP64 emulation. If your
-stack links cuBLAS 13 (e.g. torch ≥ 2.9 with cu13x wheels — we used torch
-2.14.1+cu130), two env vars switch it on:
+NVIDIA introduced opt-in FP64 fixed-point GEMM emulation (Ozaki Scheme I) in **CUDA Toolkit 13.0 Update 2**; the cuBLAS component that shipped with it is **13.1.0.3**, not "13.0.2". Two environment variables switch it on:
 
-```bash
-export CUBLAS_EMULATE_DOUBLE_PRECISION=1
-export CUBLAS_EMULATION_STRATEGY=eager
-python your_fp64_workload.py
-```
+    export CUBLAS_EMULATE_DOUBLE_PRECISION=1
+    export CUBLAS_EMULATION_STRATEGY=eager   # or: performant
+    python your_fp64_workload.py
 
-Accuracy is *not* a tradeoff: measured relative error vs native FP64 is ~1e-15
-on every card — bit-for-bit reproducible (2.3e-15 / 8.1e-16 identical across
-five different GPUs), because the emulation is exact integer arithmetic
-recombined in FP64.
+`eager` prefers emulation wherever supported; `performant` where the library anticipates a win. Neither *guarantees* every eligible op runs emulated — precision requirements and workspace availability can force fallback. Check your actual stack rather than trusting the wheel tag:
 
-## But read the decision table first
+- The `+cu13x` suffix and `torch.version.cuda` do **not** pin the cuBLAS component. Early `torch 2.9.0+cu130` shipped cuBLAS 13.0.0.19, which predates the feature.
+- `bench.py` probes the loaded `libcublas` and calls `cublasGetVersion` (we record e.g. 130101 → 13.1.x on torch 2.14.1+cu130; X99 runs torch 2.15.0+cu132).
 
-Emulation wins on **large square GEMMs** and loses or is neutral elsewhere.
-Medians of 5 interleaved runs (3 warm-up), `torch.mm` on N×N (ms,
-N→E = native→emulated; Gram = `Xᵀ@X` at 4096×4096):
+Documented architectures at time of writing: compute capability 8.x, 9.0, 10.x (added in later docs), 11.0, 12.x.
 
-| GPU (driver) | mm 1024² N→E | mm 2048² N→E | mm 4096² N→E | ratio @4096 | Gram 4096 | eigvalsh 4096 |
+On accuracy: on our *tested inputs* (dense Gaussian, well-scaled), measured relative differences vs native FP64 sit at ~1e-15 on every card — see the error contract and **Limitations** below; this is not a universal guarantee.
+
+## What is actually dispatched (the surprise — kernel-trace evidence)
+
+Kernel names captured with `torch.profiler` during traced re-runs (all cards, both passes; full lists in the `*_traced.jsonl` evidence files):
+
+| cuBLAS mode | GEMM kernel actually launched |
+|---|---|
+| **default** (no env vars) | `cutlass_80_tensorop_d884gemm_*` — an SM80 CUTLASS2 fixed-point-style FP64 GEMM family, chosen by cuBLAS 13.1/13.4 heuristics on **all five consumer/RTX boards we tested** (5090, 5070 Ti, 3060, A2000, A2) |
+| **`CUBLAS_EMULATE_DOUBLE_PRECISION=1` + `eager`** | a different, faster emulation pipeline: `cublasLt_fused_imma_dgemm_kernel_sm80` + `cublasLt_imma_emu::cutlass_unfused_epilogue_ker<16,16>` |
+
+So on these chips with these cuBLAS versions, your "native" FP64 GEMM is *very likely already emulated* at the default dispatch — and the documented env vars do not merely "turn emulation on", they **switch to the newer fused int8/tensor-op emulation family**, which is where the 3.7–8.8× comes from. The kernel-source mapping is inferred from names and timings (closed kernels); the kernel launches themselves are directly measured. This is exactly why the guide insists: *verify the kernel name, not just the env var* — `bench.py --trace` records it for you.
+
+Trace confirmation re-runs (20 reps, same cards, separate processes): RTX 3060 766→96 ms (8.0×), A2 2263→260 ms (8.7×, reproducing the original table within 1%), RTX A2000 814→135 ms (6.0× — new board, driver 595.11, torch 2.15.0+cu132, cuBLAS 13.4.0.1 probe). Hub traced pass on the 5090 shows the same kernel families; absolute native timings drift ~2× with serving stacks resident (see Gotchas).
+
+## Decision table (measure your own stack — this moves under you)
+
+Medians of 5 interleaved runs per pass (3 warm-up), `torch.mm` on N×N float64; native and emulated passes are separate processes (no env-var contamination possible); GPUs labeled by UUID last-4, never by index. ms, N→E = native→emulated.
+
+| GPU (driver, torch, cuBLAS) | mm 1024 | mm 2048 | mm 4096 | ratio @4096 | Gram 4096 | eigvalsh 4096 |
 |---|---|---|---|---|---|---|
-| RTX 5090 (621.47) | 1.5→3.2 ✗ | 11.7→6.4 ✓ | 83→23 ✓ | 3.7× | 3.7× ✓ | 205→205 neutral |
-| RTX 5070 Ti (621.47) | 3.3→3.2 ≈ | 24.0→7.2 ✓ | 188→31 ✓ | 6.1× | 5.9× ✓ | 402→543 **emulated slower** |
-| RTX 3060 (621.24) | 13.5→6.4 ✓ | 93→19 ✓ | 721→95 ✓ | 7.6× | 7.5× ✓ | 1103→1152 neutral |
-| RTX 3050 (621.24) | 17.8→7.6 ✓ | 129→24 ✓ | 1022→135 ✓ | 7.6× | 7.5× ✓ | 1695→1739 neutral |
-| NVIDIA A2 (595.11) | 36→7.9 ✓ | 283→38 ✓ | 2263→257 ✓ | 8.8× | 8.7× ✓ | 2808→2807 neutral |
+| RTX 5090 (621.47, 2.14.1+cu130) | 1.5→3.2 ✗ | 11.7→6.4 ✓ | 83→23 ✓ | 3.7× | 3.7× ✓ | 205→205 neutral |
+| RTX 5070 Ti (621.47, 2.14.1+cu130) | 3.3→3.2 ~ | 24.0→7.2 ✓ | 188→31 ✓ | 6.1× | 5.9× ✓ | 402→543 **emulated slower** |
+| RTX 3060 (621.24, 2.14.1+cu130) | 13.5→6.4 ✓ | 93→19 ✓ | 721→95 ✓ | 7.6× | 7.5× ✓ | 1103→1152 neutral |
+| RTX 3050 (621.24, 2.14.1+cu130) | 17.8→7.6 ✓ | 129→24 ✓ | 1022→135 ✓ | 7.6× | 7.5× ✓ | 1695→1739 neutral |
+| NVIDIA A2 (595.11, 2.14.1+cu130) | 36→7.9 ✓ | 283→38 ✓ | 2263→257 ✓ | 8.8× | 8.7× ✓ | 2808→2807 neutral |
 
-Rules of thumb from repeated measurement:
+The A2 row was re-confirmed on a separate day under torch 2.15.0+cu132 / cuBLAS 13.4.0.1 with kernel traces: 2263→260 ms — within 1% of the table above. A second professional card (RTX A2000 12GB, same box, same stack): 814→135 ms (6.0×) — note its "native" default-dispatch already runs the d884 emulation kernel (see section above), which is why it starts ~2.8× faster than the A2.
 
-- **Wins**: square-ish FP64 GEMMs and Gram/covariance builds — the bigger and
-  more FP64-crippled the card, the bigger the win (Ampere consumer and
-  A2-class pro cards: 7.5–8.8×; consumer Blackwell: 3.7–6.1×).
-- **Size crossover is card-dependent**: the more crippled the native path, the
-  smaller N where emulation pays. On the 5090, native still wins at N=1024; on
-  the A2/3060/3050 emulation already wins ~2.2× at N=1024.
-- **`eigvalsh`/`solve`**: don't expect a rescue. On driver 621 (Dec 2026) the
-  env vars are neutral on every card at p=4096 and actively **slower** on the
-  5070 Ti. Caveat with history: in the Dec-2025 driver state the 5090's native
-  `eigvalsh` at p=4096 took ~12.5 s and emulation rescued it 66×; modern
-  drivers fixed the native path (205 ms now). **Bench your own driver stack —
-  the vendor's native FP64 path moves under you.**
-- **Loses**: skinny/memory-bound GEMMs (Monte-Carlo path batches like
-  200k×43×43 measured 2–5× *slower*).
-- **JAX**: the env vars do not reach XLA — JAX timings are identical. JAX's
-  native X64 sidesteps the crippled cuBLAS path anyway (67 ms at 4096² mm on
-  the 5090 in our tests), so JAX lanes usually don't need the unlock at all.
+Effective FP64-equivalent GEMM throughput at 4096³ (2·N³/t; *effective*, not hardware FP64 rate): 5090 1.66→5.98 TFLOPS, 5070 Ti 0.73→4.43, 3060 0.19→1.45, 3050 0.13→1.02, A2 0.061→0.535.
 
-## DIY path (any GPU with int8 tensor cores, no cuBLAS 13 needed)
+What the pattern says (six boards, two architecture families — Ampere and Blackwell):
 
-Ozaki Scheme I in ~35 lines of PyTorch (`bench.py`, function `ozaki_mm`):
-split each FP64 matrix into base-2⁷ digit "limbs" (int8), take the limb-pair
-products on int8 tensor cores (int32 accumulation is *exact*), and recombine in
-FP64. With t=7, b=8: 36 `_int_mm` calls. Measured at N=4096: 43 ms on the 5090
-(native 83 ms, 1.9×), 209 ms on the 3060 (native 721 ms, 3.5×), 486 ms on the
-A2 (native 2263 ms, 4.7×). Vendor kernels still beat DIY ~2×; use the DIY path
-when you can't get cuBLAS 13, when you need the exact intermediates, or to
-understand what the vendor path actually does.
+- **Wins**: large, roughly square FP64 GEMMs and Gram-product workloads. On our tested Ampere parts the relative gains are larger than on consumer Blackwell (7.5–8.8× vs 3.7–6.1×).
+- **Size ordering at sampled sizes**: at N=1024 native still wins on the 5090, while emulation already wins on the A2 (4.6×) and the 3060/3050 (2.1–2.3×). We only sampled 1024/2048/4096 — treat the crossover as per-card, not a law.
+- **eigvalsh**: do not expect a rescue; on driver 621 emulation is neutral at p=4096 on every card and slower on the 5070 Ti (traced re-run 399→1061 ms on a busy box — the regression reproduced in direction, magnitude un-isolated from background load). Historical note (not causal): on our Dec-2025 stack the 5090's native eigvalsh at 4096 took ~12.5 s and emulation appeared to rescue it ~66×; on the Dec-2026 stack native runs 205 ms. Driver, cuSOLVER, torch dispatch, and workspace changes are all competing explanations — we cannot isolate the cause from a historical comparison. **Bench your own stack.**
+- **Loses**: our tested small-batch skinny workload (200k×43×43 batched MC path) was 2–5× slower emulated.
+- **JAX**: on our tested JAX/XLA configuration, setting the cuBLAS env vars produced no observed timing change (dispatch mechanism not independently established — HLO/kernel-trace inspection would be needed for a causal claim). JAX X64 native timings were already far better than torch's native path on the 5090 (67 ms at 4096 mm in our runs), so JAX lanes often don't need this at all.
 
-```python
-import torch
+## DIY path (no cuBLAS 13 needed — needs whatever `torch._int_mm` supports)
 
-def limbs(mat, t=7, b=8):
-    out, r, B = [], mat.clone(), 1 << t
-    for _ in range(b):
-        r = r * B
-        d = torch.round(r)
-        r = r - d
-        out.append(d.to(torch.int8))
-    return out
+Ozaki Scheme I in ~35 lines of PyTorch (`bench.py:ozaki_mm`): split each FP64 matrix into base-2^7 digit "limbs" (int8), take limb-pair products on int8 tensor cores (int32 accumulation exact within bounds), recombine in FP64. With t=7, b=8: 36 `_int_mm` calls. Measured at N=4096: 43 ms on the 5090 (1.9× over native), 209 ms on the 3060 (3.5×), 486 ms on the A2 (4.7×). Vendor kernels still beat DIY ~2×.
 
-def ozaki_mm(A, B, t=7, b=8):
-    ea = max(int(A.abs().max().log2().ceil().item()), 1) + 1; sa = 2.0 ** ea
-    eb = max(int(B.abs().max().log2().ceil().item()), 1) + 1; sb = 2.0 ** eb
-    A8 = [l.cuda() for l in limbs(A / sa, t, b)]
-    B8 = [l.cuda() for l in limbs(B / sb, t, b)]
-    B8 = [l.t().contiguous().t() for l in B8]   # column-major VIEW (see below)
-    C = torch.zeros(A.shape[0], B.shape[1], dtype=torch.float64, device=A.device)
-    for i in range(1, b + 1):
-        for j in range(1, b + 1):
-            if i + j > b + 1: continue          # truncate low-order pairs
-            C += torch._int_mm(A8[i-1], B8[j-1]).to(torch.float64) * 2.0 ** (-t * (i + j))
-    return C * (sa * sb)
-```
+Compatibility caveat: `torch._int_mm` is a private, version-sensitive API. The PyTorch 2.14.1 CUDA implementation requires **M > 16 and positive K, N divisible by 8** (we pad accordingly — this is why the 43×43 MC case ran at 48); other versions/architectures may differ. "Has int8 tensor cores" (Turing+) is necessary but not sufficient.
 
-Accuracy: relative error ~2e-15 vs native FP64 — FP64-exact for practical
-purposes, on every card we ran.
+    import torch
 
-## The certificate protocol (the part everyone skips)
+    def limbs(mat, t=7, b=8):            # requires 1<=t<=7 and |mat|<=0.5
+        out, r = [], mat.clone()
+        for _ in range(b):
+            r = r * (1 << t)
+            d = torch.round(r)           # digits provably in [-64,64] under preconditions
+            r = r - d
+            out.append(d.to(torch.int8))
+        return out
 
-Here is the failure mode that costs hours, and why naive checking misses it.
+    def ozaki_mm(A, B, t=7, b=8):        # guards elided: dtype/device/finite/zero; see bench.py
+        ea = frexp_scale_exp(A); sa = 2.0 ** ea     # |A/s| <= 0.5 (frexp, not log2)
+        eb = frexp_scale_exp(B); sb = 2.0 ** eb
+        A8 = [pad(l) for l in limbs(A / sa, t, b)]
+        B8 = [pad(l) for l in limbs(B / sb, t, b)]
+        B8 = [l.t().contiguous().t() for l in B8]   # column-major VIEW — see gotchas
+        C = torch.zeros(A.shape[0], B.shape[1], dtype=torch.float64, device=A.device)
+        for i in range(1, b + 1):
+            for j in range(1, b + 1):
+                if i + j > b + 1: continue          # truncation: see Limitations!
+                C += torch._int_mm(A8[i-1], B8[j-1]).to(torch.float64) * 2.0 ** (-t * (i + j))
+        return C * (sa * sb)
 
-`torch._int_mm(A, B)` expects B as a **column-major view**:
-`B.t().contiguous().t()`. If you pass a transposed *copy*
-(`B.t().contiguous()`) the kernel silently computes A@Bᵀ. For square matrices
-there is **no shape error, no rank error, no NaN** — just a relative error of
-~1.4 buried inside an otherwise plausible result. We hit this; it cost hours.
+`t=8` can emit digit 128 — unrepresentable in signed int8 — so `bench.py` rejects it and range-asserts every digit.
 
-Why no coordinate-wise test can catch this: recoverability theory for
-digit-sliced arithmetic (Feng, arXiv:2612.21913) shows accuracy is governed by
-*geometric* conditions on the limb widths — recovery can break **even where
-every per-coordinate rank test passes**. The operational form of that theorem
-for this bug: **check one limb pair exactly**.
+## Error contract (define the metric before trusting it)
 
-```python
-exact = (a8.cpu().long() @ b8.cpu().long()).cuda()  # exact int (int64 mm unsupported on CUDA)
-assert torch.equal(torch._int_mm(a8, b8.t().contiguous().t()), exact)  # must be True
-```
+`bench.py` reports, on seeded inputs (`torch.randn`, seed fixed in code):
 
-`bench.py` runs this certificate on every pass and ships the deliberate
-bug-injection demo, so you can watch a green shape check sit on top of a
-broken product (`wrong_layout_rel_err ≈ 1.4`, `wrong_layout_shape_error: False`).
+- **E_F** = ‖Ĉ − C_ref‖_F / ‖C_ref‖_F — Frobenius relative error. On our tested dense Gaussian N=4096 inputs: E_F ≈ 2e-15 (vendor emulated and DIY vs native).
+- **E_S** = ‖Ĉ − C_ref‖_F / (‖A‖_F·‖B‖_F) — scale-normalized error (DIY: 3.6e-17). More honest for cancellation-heavy cases since it doesn't divide by a tiny denominator.
 
-Full pass criterion: limb-pair int8→int32 exactness, then recombined
-`ozaki_mm(A,B)` vs `torch.mm(A,B)` relative error ≤ ~1e-14.
+Four claims that are often conflated — keep them separate: repeated-run reproducibility on one GPU; cross-GPU reproducibility (bitwise identity would need result-byte hashes from identical input bytes — we do *not* claim this; our rounded error metrics merely *agree* across devices); agreement with native FP64; correct rounding (not claimed at all).
+
+## Limitations & registered failure modes
+
+1. **Truncation is absolute-error bounded, not relative.** The i+j>b+1 cutoff discards limb pairs smaller than ~2^(−t(b+1)) × scale². If your true product is *much smaller than the operand scale* (cancellation-dominated), every retained integer product can be perfectly exact and the answer still wrong. `bench.py` ships this regression probe: A=[A₂|A₂], B=[B₂; −B₂+E] with E~2⁻³⁴ gives measured relative error **33× at b=4** and 1.3e-5 at b=8, versus 2e-15 on well-scaled Gaussians. NVIDIA's implementation uses finer-grained (row/column-wise) scaling and adaptive budgets for exactly this reason; ours is educational-grade.
+2. **Whole-matrix scaling** (`sa` from one global max) destroys small entries when a matrix has large internal dynamic range. Zero matrices and non-finite entries are rejected/handled explicitly (log2-based scaling used to break on both).
+3. **FP64 recombination sums are not exact** (int32→fp64 conversion is exact; the 36 weighted accumulations are not). Negligible at tested sizes; compensated summation or weight grouping would tighten it.
+4. **int32 accumulation bound**: with balanced digits (≤64) and K=4096 the worst-case partial sum is 1.6e7 — safe. A conservative no-chunk bound is K·64² ≤ 2³¹−1 → **K ≤ 524,287**; don't rely on whatever a kernel does beyond that.
+5. **Operand-orientation trap** (below) — presented as an orientation bug we hit plus a version-sensitive layout consideration, not as a universal kernel defect: PyTorch documents layout-dependent behavior/perf issues for `_int_mm`, and `B.t().contiguous()` *is a different operand*, so computing A·Bᵀ there is arguably expected behavior.
+
+## Layered validation protocol (what each level does and does not prove)
+
+The single check that found our bug, upgraded to layers (all in `bench.py`, results in every evidence JSONL):
+
+- **C0 preconditions**: dtype/device/finite/zero/digit-range/shape checks.
+- **C1 limb reconstruction**: re-sum limbs → max abs error ~6.9e-18 of scale on our runs (extraction+scaling correct).
+- **C2 integer-kernel exactness**: `_int_mm` (correct column-major **view**: `B.t().contiguous().t()`) must equal an exact CPU int64 reference; the wrong layout (transposed copy) fails with **rel-err ≈ 1.41 and no shape error** on square inputs — the bug-injection demo. Note: C2 validates the integer kernels and layout, *not* the truncation or the recombination.
+- **C3 truncation gap**: truncated vs untruncated recombination (see Limitations #1 — this is the level the naive "certificate" was missing).
+- A native-FP64 comparison is a baseline, not ground truth; for small cases compare against exact integer/arbitrary-precision references.
+
+Do not call this a mathematical certificate for all inputs — it is a layered correctness-validation protocol with registered failure modes.
 
 ## Gotchas (each cost us real hours)
 
-- The `_int_mm` column-major-view trap above.
-- **Multi-GPU index order is not stable, and CUDA order can differ from
-  `nvidia-smi` order.** On one of our boxes CUDA device 1 was the nvidia-smi
-  index-2 card. We were briefly convinced "the 3050 beat the 3060" until we
-  started labelling results with `torch.cuda.get_device_properties(0).uuid` —
-  do that, always. Pin by UUID/free-memory, never by remembered index.
-- Timings drift **2×+ between runs** on a busy box (our 5090: 83 vs 182 ms
-  native at 4096² depending on other residents). Interleave native and
-  emulated passes in the same session, repeat, take medians — single runs
-  fabricate fictional speedups (warm-up artifacts faked a "5.5× MC win" for us
-  once; the real answer was zero).
-- Driver versions materially change both native *and* emulated paths (see the
-  eigvalsh history above). Quote driver versions in your benchmarks.
-- int64 matmul is not implemented on CUDA — run the certificate's exact
-  reference on CPU.
-- `torch.backends.cuda.matmul.allow_fp64_emulation` does not exist in torch
-  2.14; env vars only.
+- The column-major-**view** requirement above (view vs copy distinction).
+- **CUDA enumeration can differ from nvidia-smi order.** On our 3-GPU box CUDA device 1 was the nvidia-smi index-2 card; we briefly believed "the 3050 beat the 3060." Label every result with `torch.cuda.get_device_properties(i).uuid`; pin by UUID, never by remembered index.
+- Timings drift ≥2× between passes on a shared box (our 5090: 83 vs 182 ms native at 4096 depending on other residents). Interleave within a session, repeat, take medians, record telemetry (`bench.py` dumps nvidia-smi clocks/temp/power with every run); single runs can be misleading under contention and warm-up.
+- Software/driver versions materially change both paths; quote torch, cuBLAS (runtime-probed), and driver in every benchmark.
+- int64 matmul is not implemented in eager CUDA PyTorch — run C2's exact reference on CPU (custom kernels/torch.compile paths can do integer mm on CUDA).
+- torch 2.14.1 has no `torch.backends.cuda.matmul.allow_fp64_emulation` property; env vars are the configuration method used in this guide (native cuBLAS APIs also exist).
 
-## Does your workload need this at all?
+## Does your workload need FP64 at all?
 
-10-minute dtype-invariance control: run your simulation once, then cast every
-floating tensor to float64 and rerun with the same seed. If outputs are
-bit-identical (ours: an agent-based dynamical sim, fp32 == fp64 occupancy
-histograms), more precision will not change your results and FP64 speed is
-moot. Only after that test fails does the unlock matter.
+10-minute dtype-invariance control: run your simulation, cast every float tensor to float64, rerun with the same seed. If the observables you care about are unchanged under the precision bump (ours: an agent-based dynamical sim, fp32 vs fp64 occupancy histograms bit-identical for that observable), more precision will not change your results and FP64 speed is moot for it.
 
 ## Reproduce
 
-```bash
-python bench.py --out r.jsonl                                # native pass
-CUBLAS_EMULATE_DOUBLE_PRECISION=1 CUBLAS_EMULATION_STRATEGY=eager \
-  python bench.py --out r.jsonl                              # emulated pass
-```
+    python bench.py --out r.jsonl --iters 20 --trace          # native pass (records cuBLAS version, kernel names, telemetry)
+    CUBLAS_EMULATE_DOUBLE_PRECISION=1 CUBLAS_EMULATION_STRATEGY=eager \
+      python bench.py --out r.jsonl --iters 20 --trace        # emulated pass
 
-Requires a CUDA GPU with int8 tensor cores (Turing or newer) and a torch cu13x
-wheel for the vendor path (DIY path works on any cu12x+ torch). Raw evidence
-from our five cards: `evidence/*.jsonl` (torch 2.14.1+cu130, drivers above,
-2026-12-18).
+Requires a CUDA GPU whose torch build supports `_int_mm` (Turing+ in practice) for the DIY/validation lanes. Raw evidence (`evidence/`): `hub_5090_5070ti.jsonl` + `rtx3060_3050.jsonl` + `x99_a2.jsonl` — clean timing passes for the decision table, five SKUs, drivers as tabled; `hub_trace_5090.jsonl`, `hub_trace_5070ti.jsonl`, `rtx3060_traced.jsonl`, `x99_a2_traced.jsonl`, `x99_a2000_traced.jsonl` — 20-rep confirmation passes with kernel-name traces and nvidia-smi telemetry (`*_native_out.txt` / `*_emu_out.txt` hold the profiler text). Every row is labeled with the GPU UUID, never an index.
 
 ## Prior art & references
 
-- Ozaki, K. "An O(n^{5/3}) algorithm for multiplication of large integers..."
-  RIMS Kôkyûroku 2012 — the scheme.
-- NVIDIA cuBLAS 13.x release docs — fixed-point FP64 emulation
-  (`CUBLAS_EMULATE_DOUBLE_PRECISION`), supported sm_8x–sm_12x.
-- RIKEN-RCCS **GEMMul8** (Ozaki-II on cuBLASLt) — reference HPC implementation.
-- ETH Zürich Ozaki-II unified-optimization work (arXiv) — published consumer
-  Blackwell benchmarks; the wave this guide rode.
-- `dl1683/matrix-numbers` — residue-engine int8 FP64 kernels for sm_120
-  (11–17× reported).
-- Feng, "Arithmetic Tensor Geometry" companion, arXiv:2612.21913 —
-  recoverability bound for digit-sliced arithmetic; the theory form of why
-  coordinate-rank checks cannot certify limb recombination.
+- K. Ozaki, T. Ogita, S. Oishi, S. M. Rump, "Error-free transformations of matrix multiplication by using fast routines of matrix multiplication and its applications", *Numerical Algorithms* 59(1):95–118, 2012. DOI 10.1007/s11075-011-9478-1 — the matrix-multiplication scheme.
+- NVIDIA CUDA Toolkit 13.0 Update 2 release notes + cuBLAS 13.x documentation — opt-in fixed-point FP64 emulation (env vars above), documented compute capabilities, adaptive mantissa/row-column scaling, fallback behavior.
+- RIKEN-RCCS **GEMMul8** — Ozaki-II (residue + CRT) reference implementation with CUDA and HIP backends, int8/fp8 support.
+- P. Mazumder, A. Calotoiu, T. Hoefler (ETH Zurich), "FP64 Is All You Want, INT8 Is All You Need, FP4/6/8 Is All You Have", arXiv:2609.37693 — unified combinatorial optimization of Ozaki-II variants; benchmarks on **B200, B300, and RTX PRO 6000 Blackwell Server Edition** (professional/datacenter Blackwell — *not* consumer GeForce), up to 83× on B300 at n=32768.
+- **dl1683/matrix-numbers** — residue-engine int8 FP64 kernels for sm_120; self-reports 11–17× over native DGEMM on an RTX 5090 *Laptop* GPU, square N≥4096, cool-start measurements, sampled accuracy checks, single machine — sustained/thermal behavior unverified.
+- P. Feng, "Arithmetic Tensor Geometry and the Cost of Sharing Information", arXiv:2612.21913 — cited here as *conceptual inspiration* for why coordinate-wise rank checks can miss recombination failures; its theorems concern constrained memory retrieval and do **not** certify the implementation or protocol in this repo.
+
+## Independent review
+
+Adversarial review of the pre-publication draft (ChatGPT, 2026-12-18): archived at `review_chatgpt_2026-12-18.txt`. Verdict "CHANGES REQUESTED — publishable after P0 remediation"; the P0 corrections (reference fixes, accuracy scoping, truncation counterexample regression, cuBLAS version probe, layered validation) are incorporated above. Reviewer did not execute the CUDA code or inspect raw JSONL; all measurements remain author-reported — rerun `bench.py` on your own hardware.
 
 ## License
 

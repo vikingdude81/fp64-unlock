@@ -1,0 +1,231 @@
+{
+ "host": "alex-bone-X99",
+ "gpu": "NVIDIA RTX A2000 12GB [uuid-last4:f53d]",
+ "torch": "2.15.0+cu132",
+ "cublas": {
+  "lib": "libcublas.so.13",
+  "version": 130401,
+  "error": null
+ },
+ "mode": "emulated",
+ "env": {
+  "CUBLAS_EMULATE_DOUBLE_PRECISION": "1",
+  "CUBLAS_EMULATION_STRATEGY": "eager"
+ },
+ "mm": {
+  "1024": {
+   "median_ms": 6.802428999435506,
+   "runs": [
+    6.79546500032302,
+    6.797513000492472,
+    6.798297001296305,
+    6.798832000640687,
+    6.799623000915744,
+    6.800233000831213,
+    6.8006109995621955,
+    6.801403000281425,
+    6.801434999943012,
+    6.801731000450673,
+    6.802428999435506,
+    6.8032249982934445,
+    6.803239999499056,
+    6.803391999710584,
+    6.8042130005778745,
+    6.8051679991185665,
+    6.805820999943535,
+    6.807023999499506,
+    6.809249000070849,
+    6.81081900074787
+   ]
+  },
+  "2048": {
+   "median_ms": 20.07993500046723,
+   "runs": [
+    19.990930000858498,
+    19.9933299991244,
+    19.999768999696244,
+    20.00203399984457,
+    20.002926999950432,
+    20.008520999908797,
+    20.00896199933777,
+    20.019311999931233,
+    20.05407000069681,
+    20.0617840000632,
+    20.07993500046723,
+    20.14079299988225,
+    20.185954999760725,
+    20.362904000648996,
+    20.541474999845377,
+    20.604665000064415,
+    20.732778999445145,
+    20.973877000869834,
+    21.573287000137498,
+    22.1394029995281
+   ]
+  },
+  "4096": {
+   "median_ms": 134.62773799983552,
+   "runs": [
+    132.6153419995535,
+    132.62857599875133,
+    132.8362690001086,
+    133.5950619995856,
+    133.73608000074455,
+    133.77761499941698,
+    134.0701059998537,
+    134.38442799997574,
+    134.44202699974994,
+    134.46381999892765,
+    134.62773799983552,
+    134.63860499905422,
+    134.66034500015667,
+    135.33967699913774,
+    135.95791100124188,
+    135.98137099870655,
+    136.83399200090207,
+    137.1747739995044,
+    137.5447800000984,
+    137.79219400021248
+   ]
+  }
+ },
+ "gram": {
+  "1024": {
+   "median_ms": 13.059380000413512,
+   "runs": [
+    12.367469998935121,
+    12.492235000536311,
+    12.679658999331878,
+    12.741599999571918,
+    12.795390999599476,
+    12.881276999905822,
+    12.89046600140864,
+    12.894756000605412,
+    12.907803000416607,
+    13.021130000197445,
+    13.059380000413512,
+    13.064083999779541,
+    13.142029998562066,
+    13.157953000700218,
+    13.28989899957378,
+    13.494068998625153,
+    13.602543998786132,
+    13.95574299931468,
+    14.508951999232522,
+    15.326747001381591
+   ]
+  },
+  "2048": {
+   "median_ms": 39.73779499938246,
+   "runs": [
+    39.18637800052238,
+    39.375819000269985,
+    39.402895999955945,
+    39.40894799961825,
+    39.475658000810654,
+    39.54715299914824,
+    39.54838000026939,
+    39.60801599896513,
+    39.637285999560845,
+    39.70301700064738,
+    39.73779499938246,
+    39.77148999911151,
+    39.88734400081739,
+    39.89937999904214,
+    39.95063700131141,
+    39.975456000320264,
+    40.214741000454524,
+    40.46255100001872,
+    40.57322600056068,
+    41.29629800081602
+   ]
+  },
+  "4096": {
+   "median_ms": 136.89020499987237,
+   "runs": [
+    134.09405799939123,
+    134.84750799943868,
+    134.84975599931204,
+    135.41879699914716,
+    136.06704900121258,
+    136.0820780009817,
+    136.14727799904358,
+    136.33880199995474,
+    136.5927560000273,
+    136.8731310012663,
+    136.89020499987237,
+    137.14539499960665,
+    137.40470700031437,
+    137.6056860008248,
+    137.91631999993115,
+    137.9337870002928,
+    138.10309400105325,
+    138.3099159993435,
+    138.39512300000933,
+    140.2114899992739
+   ]
+  }
+ },
+ "eig": {
+  "4096": {
+   "median_ms": 1460.4644120008743,
+   "runs": [
+    1460.1294130006863,
+    1460.4644120008743,
+    1461.773949999042
+   ]
+  }
+ },
+ "mm_contract": {
+  "N": 4096,
+  "dist": "torch.randn float64",
+  "seed": 1234,
+  "E_F_vs_stored_native_hash": null
+ },
+ "diy": {
+  "N": 4096,
+  "t": 7,
+  "b": 8,
+  "int8_mm_count": 36,
+  "E_F_vs_cublas_fp64": 8.142266653035683e-16,
+  "E_scale_norm": 1.2721976146082885e-17,
+  "median_ms": 306.1368489998131
+ },
+ "validation": {
+  "C2_int_mm_matches_int64_view": true,
+  "wrong_layout_rel_err": 1.4144681429731174,
+  "C1_limb_recon_max_abs_err": 6.938893903907228e-18,
+  "C3_truncation_relerr_b4": 33.02598286137219,
+  "C3_truncation_relerr_b8": 1.1421330185477478e-05
+ },
+ "kernels": {
+  "1024": [
+   "Memset (Device)",
+   "_ZN7cutlass6KernelINS_4gemm6kernel11GemmBatchedINS1_11threadblock12MmaPipelinedINS1_9GemmShapeILi32ELi32ELi8EEENS_9transform11threadblock22PredicatedTileIteratorINS_11MatrixShapeILi32ELi8EEEiNS_6layout8RowMajorELi1ENS8_30PitchLinearStripminedThreadMapINS_16PitchLinearShapeILi8ELi32EEELi128ELi1EEELi1ELb0EEENS9_19RegularTileIteratorISC_iNSD_11ColumnMajorELi1ENS8_33TransposePitchLinearThreadMapSimtISI_EELi4EEENSA_INSB_ILi8ELi32EEEiSE_Li0ENSF_INSG_ILi32ELi8EEELi128ELi1EEELi1ELb0EEENSK_ISP_iSE_Li0ESR_Li4EEEiSE_NS4_9MmaPolicyINS1_4warp7MmaSimtINS6_ILi16ELi16ELi8EEEiSL_iSE_iSE_NSV_13MmaSimtPolicyINSB_ILi4ELi8EEENSD_19RowMajorInterleavedILi1EEENS6_ILi4ELi2ELi1EEEEELi1ELNS_16ComplexTransformE0ELS14_0ENS_4arch5OpEscEbEENSB_ILi4ELi0EEENSB_ILi0ELi0EEELi1EEENS_21NumericArrayConverterIiiLi2ELNS_15FloatRoundStyleE2ENS8_6thread14UnaryTransform8IdentityEEES1G_bEENS_8epilogue11threadblock8EpilogueIS7_S17_Li1ENS1J_22PredicatedTileIteratorINS1J_26OutputTileOptimalThreadMapINS1J_15OutputTileShapeILi32ELi1ELi4ELi2ELi1EEENS1N_ILi1ELi4ELi1ELi1ELi4EEELi128ELi1ELi32EEEiLb0ENSD_9NoPermuteELb0EEENS1I_4warp20FragmentIteratorSimtISX_NS1_6thread3MmaIS12_iSL_iSE_iSE_S16_bEESE_S13_EENS1T_16TileIteratorSimtISX_S1X_iSE_S13_EENS1J_18SharedLoadIteratorINS1Q_18CompactedThreadMapEiLi4EEENS1I_6thread21LinearCombinationReluIiLi1EiiLNS24_9ScaleType4KindE0ELS1C_2EEENSB_ILi0ELi9EEELi1ELi1EEENS4_37GemmBatchedIdentityThreadblockSwizzleEEEEEvNT_6ParamsEPKii",
+   "cublasLt_fused_imma_dgemm_kernel_sm80",
+   "void cublasLt_imma_emu::cutlass_unfused_epilogue_ker<16, 16>(cudaDataType_t, unsigned int, unsigned int, int const*, unsigned int, long, int const*, long, int const*, long, int, int*, int, unsigned int)",
+   "void cublasLt_imma_emu::get_minmax_block_ker<32, 4, const_emu_stride_array<double> >(bool, bool, unsigned int, unsigned int, int, int, const_emu_stride_array<double>, unsigned int, int*, unsigned int, unsigned long, bool, int*, unsigned long, int*, unsigned int)",
+   "void cublasLt_imma_emu::max_scale_pack_ker<64, 4, 128, const_emu_stride_array<double>, (emu_internal_pack_t)0>(unsigned int, unsigned int, unsigned long, unsigned long, unsigned long, unsigned long, unsigned int, unsigned int, const_emu_stride_array<double>, unsigned int, unsigned int, unsigned int, int, int*, void*, int*, int, int)",
+   "void cutlass::Kernel2<cublasLt_imma_emu::cutlass_80_tensorop_d884gemm_128x128_16x3_nn_align1>(cublasLt_imma_emu::cutlass_80_tensorop_d884gemm_128x128_16x3_nn_align1::Params, int const*, int)"
+  ],
+  "2048": [
+   "Memset (Device)",
+   "_ZN7cutlass6KernelINS_4gemm6kernel11GemmBatchedINS1_11threadblock12MmaPipelinedINS1_9GemmShapeILi32ELi32ELi8EEENS_9transform11threadblock22PredicatedTileIteratorINS_11MatrixShapeILi32ELi8EEEiNS_6layout8RowMajorELi1ENS8_30PitchLinearStripminedThreadMapINS_16PitchLinearShapeILi8ELi32EEELi128ELi1EEELi1ELb0EEENS9_19RegularTileIteratorISC_iNSD_11ColumnMajorELi1ENS8_33TransposePitchLinearThreadMapSimtISI_EELi4EEENSA_INSB_ILi8ELi32EEEiSE_Li0ENSF_INSG_ILi32ELi8EEELi128ELi1EEELi1ELb0EEENSK_ISP_iSE_Li0ESR_Li4EEEiSE_NS4_9MmaPolicyINS1_4warp7MmaSimtINS6_ILi16ELi16ELi8EEEiSL_iSE_iSE_NSV_13MmaSimtPolicyINSB_ILi4ELi8EEENSD_19RowMajorInterleavedILi1EEENS6_ILi4ELi2ELi1EEEEELi1ELNS_16ComplexTransformE0ELS14_0ENS_4arch5OpEscEbEENSB_ILi4ELi0EEENSB_ILi0ELi0EEELi1EEENS_21NumericArrayConverterIiiLi2ELNS_15FloatRoundStyleE2ENS8_6thread14UnaryTransform8IdentityEEES1G_bEENS_8epilogue11threadblock8EpilogueIS7_S17_Li1ENS1J_22PredicatedTileIteratorINS1J_26OutputTileOptimalThreadMapINS1J_15OutputTileShapeILi32ELi1ELi4ELi2ELi1EEENS1N_ILi1ELi4ELi1ELi1ELi4EEELi128ELi1ELi32EEEiLb0ENSD_9NoPermuteELb0EEENS1I_4warp20FragmentIteratorSimtISX_NS1_6thread3MmaIS12_iSL_iSE_iSE_S16_bEESE_S13_EENS1T_16TileIteratorSimtISX_S1X_iSE_S13_EENS1J_18SharedLoadIteratorINS1Q_18CompactedThreadMapEiLi4EEENS1I_6thread21LinearCombinationReluIiLi1EiiLNS24_9ScaleType4KindE0ELS1C_2EEENSB_ILi0ELi9EEELi1ELi1EEENS4_37GemmBatchedIdentityThreadblockSwizzleEEEEEvNT_6ParamsEPKii",
+   "cublasLt_fused_imma_dgemm_kernel_sm80",
+   "void cublasLt_imma_emu::cutlass_unfused_epilogue_ker<16, 16>(cudaDataType_t, unsigned int, unsigned int, int const*, unsigned int, long, int const*, long, int const*, long, int, int*, int, unsigned int)",
+   "void cublasLt_imma_emu::get_minmax_block_ker<32, 4, const_emu_stride_array<double> >(bool, bool, unsigned int, unsigned int, int, int, const_emu_stride_array<double>, unsigned int, int*, unsigned int, unsigned long, bool, int*, unsigned long, int*, unsigned int)",
+   "void cublasLt_imma_emu::max_scale_pack_ker<64, 4, 128, const_emu_stride_array<double>, (emu_internal_pack_t)0>(unsigned int, unsigned int, unsigned long, unsigned long, unsigned long, unsigned long, unsigned int, unsigned int, const_emu_stride_array<double>, unsigned int, unsigned int, unsigned int, int, int*, void*, int*, int, int)",
+   "void cutlass::Kernel2<cublasLt_imma_emu::cutlass_80_tensorop_d884gemm_128x128_16x3_nn_align1>(cublasLt_imma_emu::cutlass_80_tensorop_d884gemm_128x128_16x3_nn_align1::Params, int const*, int)"
+  ],
+  "4096": [
+   "Memset (Device)",
+   "_ZN7cutlass6KernelINS_4gemm6kernel11GemmBatchedINS1_11threadblock12MmaPipelinedINS1_9GemmShapeILi32ELi32ELi8EEENS_9transform11threadblock22PredicatedTileIteratorINS_11MatrixShapeILi32ELi8EEEiNS_6layout8RowMajorELi1ENS8_30PitchLinearStripminedThreadMapINS_16PitchLinearShapeILi8ELi32EEELi128ELi1EEELi1ELb0EEENS9_19RegularTileIteratorISC_iNSD_11ColumnMajorELi1ENS8_33TransposePitchLinearThreadMapSimtISI_EELi4EEENSA_INSB_ILi8ELi32EEEiSE_Li0ENSF_INSG_ILi32ELi8EEELi128ELi1EEELi1ELb0EEENSK_ISP_iSE_Li0ESR_Li4EEEiSE_NS4_9MmaPolicyINS1_4warp7MmaSimtINS6_ILi16ELi16ELi8EEEiSL_iSE_iSE_NSV_13MmaSimtPolicyINSB_ILi4ELi8EEENSD_19RowMajorInterleavedILi1EEENS6_ILi4ELi2ELi1EEEEELi1ELNS_16ComplexTransformE0ELS14_0ENS_4arch5OpEscEbEENSB_ILi4ELi0EEENSB_ILi0ELi0EEELi1EEENS_21NumericArrayConverterIiiLi2ELNS_15FloatRoundStyleE2ENS8_6thread14UnaryTransform8IdentityEEES1G_bEENS_8epilogue11threadblock8EpilogueIS7_S17_Li1ENS1J_22PredicatedTileIteratorINS1J_26OutputTileOptimalThreadMapINS1J_15OutputTileShapeILi32ELi1ELi4ELi2ELi1EEENS1N_ILi1ELi4ELi1ELi1ELi4EEELi128ELi1ELi32EEEiLb0ENSD_9NoPermuteELb0EEENS1I_4warp20FragmentIteratorSimtISX_NS1_6thread3MmaIS12_iSL_iSE_iSE_S16_bEESE_S13_EENS1T_16TileIteratorSimtISX_S1X_iSE_S13_EENS1J_18SharedLoadIteratorINS1Q_18CompactedThreadMapEiLi4EEENS1I_6thread21LinearCombinationReluIiLi1EiiLNS24_9ScaleType4KindE0ELS1C_2EEENSB_ILi0ELi9EEELi1ELi1EEENS4_37GemmBatchedIdentityThreadblockSwizzleEEEEEvNT_6ParamsEPKii",
+   "cublasLt_fused_imma_dgemm_kernel_sm80",
+   "void cublasLt_imma_emu::cutlass_unfused_epilogue_ker<16, 16>(cudaDataType_t, unsigned int, unsigned int, int const*, unsigned int, long, int const*, long, int const*, long, int, int*, int, unsigned int)",
+   "void cublasLt_imma_emu::get_minmax_block_ker<32, 4, const_emu_stride_array<double> >(bool, bool, unsigned int, unsigned int, int, int, const_emu_stride_array<double>, unsigned int, int*, unsigned int, unsigned long, bool, int*, unsigned long, int*, unsigned int)",
+   "void cublasLt_imma_emu::max_scale_pack_ker<64, 4, 128, const_emu_stride_array<double>, (emu_internal_pack_t)0>(unsigned int, unsigned int, unsigned long, unsigned long, unsigned long, unsigned long, unsigned int, unsigned int, const_emu_stride_array<double>, unsigned int, unsigned int, unsigned int, int, int*, void*, int*, int, int)",
+   "void cutlass::Kernel2<cublasLt_imma_emu::cutlass_80_tensorop_d884gemm_128x128_16x3_nn_align1>(cublasLt_imma_emu::cutlass_80_tensorop_d884gemm_128x128_16x3_nn_align1::Params, int const*, int)"
+  ]
+ },
+ "telemetry": "index, name, uuid, temperature.gpu, clocks.current.sm [MHz], clocks.max.sm [MHz], power.draw [W], pstate\n0, NVIDIA A2, GPU-eb3ec976-b7a8-233d-dd38-4cbe37ae14e7, 32, 210 MHz, 1770 MHz, 6.03 W, P8\n1, NVIDIA RTX A2000 12GB, GPU-b85b423b-7b69-b820-1265-0d12d636f53d, 56, 1800 MHz, 2100 MHz, 34.72 W, P2\n2, NVIDIA A2, GPU-56540d75-70ad-e015-c6e4-f9a8ba1ade4a, 33, 210 MHz, 1770 MHz, 6.12 W, P8"
+}

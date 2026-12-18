@@ -1,0 +1,2124 @@
+External technical review — fp64-unlock
+CHANGES REQUESTED
+Core approach validated
+
+Publication recommendation: Publish after the P0 corrections. The central engineering result is credible, the NVIDIA feature is real, and your DIY implementation is mathematically sensible for suitably scaled inputs. However, the accuracy guarantees, certification claims, and hardware generalizations currently exceed the evidence.
+
+P0: Publication blocker.
+
+P1: Important scientific or engineering improvement.
+
+P2: Documentation or presentation improvement.
+
+1. Fact-check
+
+#
+
+	
+
+Claim
+
+	
+
+Verdict
+
+	
+
+Priority
+
+
+
+
+1.1
+
+	
+
+FP64 emulation introduced in CUDA 13.0u2
+
+	
+
+Confirmed
+
+	
+
+P1
+
+
+
+
+1.2
+
+	
+
+Both cuBLAS environment variables
+
+	
+
+Confirmed
+
+	
+
+P1
+
+
+
+
+1.3
+
+	
+
+Support across sm_8x–sm_12x
+
+	
+
+Needs qualification
+
+	
+
+P1
+
+
+
+
+1.4
+
+	
+
+PyTorch 2.9+ cu13x is sufficient
+
+	
+
+Dubious
+
+	
+
+P0
+
+
+
+
+1.5
+
+	
+
+GEMMul8 attribution
+
+	
+
+Confirmed
+
+	
+
+P2
+
+
+
+
+1.6
+
+	
+
+ETH Zurich consumer Blackwell benchmarks
+
+	
+
+Wrong
+
+	
+
+P0
+
+
+
+
+1.7
+
+	
+
+dl1683/matrix-numbers 11–17×
+
+	
+
+Confirmed
+
+	
+
+P1
+
+
+
+
+1.8
+
+	
+
+Feng recoverability theorem application
+
+	
+
+Wrong
+
+	
+
+P0
+
+
+
+
+1.9
+
+	
+
+Ozaki 2012 RIMS citation
+
+	
+
+Wrong reference
+
+	
+
+P0
+
+
+
+
+1.10
+
+	
+
+JAX ignores cuBLAS environment variables
+
+	
+
+Unsubstantiated
+
+	
+
+P0
+
+
+
+
+1.11
+
+	
+
+No PyTorch allow_fp64_emulation property
+
+	
+
+Confirmed
+
+	
+
+P2
+
+
+
+
+1.12
+
+	
+
+CUDA int64 matmul unsupported
+
+	
+
+Confirmed for eager PyTorch
+
+	
+
+P2
+
+
+
+
+1.13
+
+	
+
+DIY works on any INT8 tensor-core GPU
+
+	
+
+Wrong
+
+	
+
+P0
+
+
+
+
+1.14
+
+	
+
+Five cards across four architectures
+
+	
+
+Wrong terminology
+
+	
+
+P1
+
+1.1 CUDA version
+
+NVIDIA's CUDA 13.0 Update 2 release notes explicitly introduce opt-in FP64 fixed-point matrix multiplication based on Ozaki Scheme I. However, the cuBLAS component shipped with that toolkit is 13.1.0.3, not 13.0.2. 
+docs.nvidia.com
++1
+
+Write instead:
+
+CUDA Toolkit 13.0 Update 2 introduced opt-in FP64 fixed-point GEMM emulation through cuBLAS 13.1.0.3, based on Ozaki Scheme I.
+
+1.2 Environment variable semantics
+
+Both variables are legitimate.
+
+CUBLAS_EMULATE_DOUBLE_PRECISION=1 enables FP64 emulation.
+
+CUBLAS_EMULATION_STRATEGY=eager prefers emulation wherever supported.
+
+performant prefers emulation where the library anticipates a performance benefit.
+
+Neither mode guarantees that every eligible-looking operation will execute through an emulated kernel. Dynamic precision requirements and workspace availability can cause fallback. 
+cuBLAS 13.0 documentation
++1
+
+1.3 Supported architectures
+
+The CUDA 13.0u2 documentation lists compute capabilities 8.x, 9.0, 10.0, 11.0 and 12.x. Later documentation expands 10.0 to 10.x. 
+cuBLAS 13.0 documentation
++1
+
+List the documented capabilities rather than implying unconditional support for every intervening architecture.
+
+1.4 PyTorch wheel compatibility
+
+PyTorch 2.9 does have CUDA 13.0 builds. However, an early 2.9.0+cu130 installation has been documented with cuBLAS 13.0.0.19, predating this feature. 
+download.pytorch.org
++1
+
+P0 correction: torch.version.cuda and the +cu130 suffix do not establish the loaded cuBLAS component version.
+
+Require readers to verify:
+
+Installed cuBLAS package version.
+
+Actual loaded library path.
+
+Runtime cuBLAS version through cublasGetVersion().
+
+Successful emulation dispatch.
+
+1.5 GEMMul8
+
+Correct. I verified the RIKEN-RCCS repository. It implements Ozaki Scheme II using residue arithmetic and the Chinese remainder theorem, with CUDA and HIP backends and INT8/FP8 support. 
+GitHub
+
+Calling it exclusively a cuBLASLt implementation is unnecessarily restrictive.
+
+1.6 ETH Zurich
+
+The paper exists:
+
+Mazumder, Calotoiu and Hoefler, FP64 Is All You Want, INT8 Is All You Need, FP4/6/8 Is All You Have, arXiv:2609.37693.
+
+However, its experimental hardware consists of:
+
+NVIDIA B200.
+
+NVIDIA B300.
+
+RTX PRO 6000 Blackwell Server Edition.
+
+These are not consumer GeForce GPUs. Its headline acceleration reaches 83× on B300, not an RTX 5090. 
+arxiv.org
+
+Write instead:
+
+ETH Zurich researchers formulated a unified optimization approach for Ozaki-II variants and benchmarked it on three Blackwell professional and data-center GPUs.
+
+1.7 Matrix Numbers
+
+I directly inspected the Matrix Numbers GitHub README.
+
+The reported 11–17× speedup is genuine as a self-reported experimental result. Its qualifications matter:
+
+RTX 5090 Laptop GPU.
+
+Square matrices, N ≥ 4096.
+
+Cool-start measurements.
+
+Sampled accuracy checks.
+
+One machine and software stack.
+
+Sustained thermal performance unverified.
+
+Write instead:
+
+The Matrix Numbers project reports 11–17× over native DGEMM on an RTX 5090 Laptop GPU under cool-start, accuracy-screened experimental conditions.
+
+1.8 Feng, arXiv:2612.21913
+
+The paper is real. Its actual title is Arithmetic Tensor Geometry and the Cost of Sharing Information, by Pengbin Feng, submitted December 14, 2026.
+
+The cited result concerns constrained memory retrieval, prescribed tensor pairings, channel widths, and modular decoding. It does not establish the correctness of your digit-slicing implementation or prove your single-limb validation protocol sufficient. 
+arxiv.org
++1
+
+Remove the claimed theorem connection.
+
+You can retain the paper as conceptual inspiration, provided you explicitly distinguish its mathematical problem from yours.
+
+1.9 Ozaki citation
+
+Replace the large-integer multiplication reference with:
+
+Ozaki, K., Ogita, T., Oishi, S., and Rump, S. M. (2012). Error-free transformation of matrix multiplication by using fast routines of matrix multiplication and its applications. Numerical Algorithms, 59, 95–118. DOI: 10.1007/s11075-011-9478-1.
+
+The paper appeared online in 2011 and in the journal's 2012 volume. 
+shibaura.elsevierpure.com
++1
+
+1.10 JAX/XLA
+
+JAX can dispatch matrix multiplication through cuBLAS. It does not universally bypass that library. Its compiled execution path depends on backend selection, lowering, shape, configuration and library versions. 
+JAX documentation
+
+Write instead:
+
+On our tested JAX/XLA configuration, enabling the cuBLAS environment variables produced no observed timing improvement. The underlying dispatch mechanism was not independently established.
+
+Inspect optimized HLO and a GPU kernel trace before making a causal statement.
+
+1.11 PyTorch backend property
+
+Confirmed. I inspected the tagged PyTorch 2.14.1 torch/backends/cuda/__init__.py. The stated property is absent.
+
+Replace "env vars only" with "environment variables provide the configuration method used in this guide." Native cuBLAS APIs also exist.
+
+1.12 Integer CUDA matmul
+
+Correct for the relevant eager PyTorch operator. However, custom kernels and compiled execution can implement integer matrix multiplication on CUDA. 
+GitHub
+
+1.13 DIY compatibility
+
+The existence of INT8 tensor cores does not guarantee support by torch._int_mm.
+
+The function is private, version-sensitive and subject to shape, stride, architecture and library restrictions.
+
+1.14 Architecture count
+
+Your five cards represent two GPU architectural families:
+
+Architecture
+
+	
+
+GPUs
+
+
+
+
+Ampere
+
+	
+
+RTX 3060, RTX 3050, NVIDIA A2
+
+
+
+
+Blackwell
+
+	
+
+RTX 5090, RTX 5070 Ti
+
+You may have four distinct GPU silicon designs, depending on the RTX 3050 variant.
+
+2. Methodology attack
+
+The benchmark results are promising, especially on your Ampere cards. The measured speedups are large enough that ordinary timing variance is unlikely to explain all of them. Nevertheless, several controls are necessary.
+
+Reported GEMM acceleration at N = 4096
+Calculated from the rounded timing values in the draft
+
+NVIDIA A2
+
+8.81×
+
+RTX 3050
+
+7.57×
+
+RTX 3060
+
+7.59×
+
+RTX 5070 Ti
+
+6.06×
+
+RTX 5090
+
+3.61×
+
+Five tested GPU models; no uncertainty intervals supplied.
+
+#
+
+	
+
+Weakness
+
+	
+
+Required correction
+
+	
+
+Priority
+
+
+
+
+2.1
+
+	
+
+Unverified kernel dispatch
+
+	
+
+Capture native and emulated kernel traces
+
+	
+
+P0
+
+
+
+
+2.2
+
+	
+
+Possible asynchronous timing error
+
+	
+
+Use CUDA events and explicit synchronization
+
+	
+
+P0
+
+
+
+
+2.3
+
+	
+
+Native reference potentially emulated
+
+	
+
+Ensure both environment and dispatch are independently controlled
+
+	
+
+P0
+
+
+
+
+2.4
+
+	
+
+Accuracy measured on unspecified inputs
+
+	
+
+Publish seeds, distributions and exact error metric
+
+	
+
+P0
+
+
+
+
+2.5
+
+	
+
+Multi-tenant GPU contention
+
+	
+
+Run an isolated confirmation session
+
+	
+
+P0
+
+
+
+
+2.6
+
+	
+
+Process-level interleaving unclear
+
+	
+
+Explain how environment settings change between runs
+
+	
+
+P0
+
+
+
+
+2.7
+
+	
+
+No clock or thermal telemetry
+
+	
+
+Record temperature, SM/memory clocks, P-state and power
+
+	
+
+P1
+
+
+
+
+2.8
+
+	
+
+Five repetitions
+
+	
+
+Increase to 20 paired repetitions
+
+	
+
+P1
+
+
+
+
+2.9
+
+	
+
+Three warm-up iterations
+
+	
+
+Demonstrate performance stabilization
+
+	
+
+P1
+
+
+
+
+2.10
+
+	
+
+Median-only reporting
+
+	
+
+Retain individual measurements; show IQR and paired ratios
+
+	
+
+P1
+
+
+
+
+2.11
+
+	
+
+Square matrices almost exclusively
+
+	
+
+Add rectangular and batched cases
+
+	
+
+P1
+
+
+
+
+2.12
+
+	
+
+No energy measurements
+
+	
+
+Measure joules per GEMM if claiming efficiency
+
+	
+
+P2
+
+
+
+
+2.13
+
+	
+
+No peak memory measurements
+
+	
+
+Report native, vendor and DIY workspace consumption
+
+	
+
+P1
+
+
+
+
+2.14
+
+	
+
+Historical comparison confounded
+
+	
+
+Record and compare complete software stacks
+
+	
+
+P0
+
+Cheapest useful pre-publication experiments
+
+Run these in priority order.
+
+2.15 — P0: Verify vendor dispatch.
+
+For each GPU, capture one representative 4096 GEMM in three configurations:
+
+Emulation disabled.
+
+Emulation enabled, performant strategy.
+
+Emulation enabled, eager strategy.
+
+Record the cuBLAS library version and actual kernel names. Timing differences alone are not definitive evidence of the selected algorithm.
+
+2.16 — P0: Accuracy stress test.
+
+Use the same inputs for every implementation.
+
+Input family
+
+	
+
+Purpose
+
+
+
+
+Standard normal
+
+	
+
+Baseline
+
+
+
+
+Uniform signed values
+
+	
+
+Extraction and rounding
+
+
+
+
+Log-uniform magnitudes
+
+	
+
+Exponent spread
+
+
+
+
+Nearly cancelling products
+
+	
+
+Numerical sensitivity
+
+
+
+
+Sparse matrices with outliers
+
+	
+
+Global scaling failure
+
+
+
+
+Zero matrices
+
+	
+
+Edge-case correctness
+
+
+
+
+Nonfinite inputs
+
+	
+
+Rejection or fallback behavior
+
+2.17 — P1: Shape sweep.
+
+Five additional GEMM shapes would materially improve the guide:
+
+M
+
+	
+
+K
+
+	
+
+N
+
+	
+
+Purpose
+
+
+
+
+4096
+
+	
+
+4096
+
+	
+
+4096
+
+	
+
+Baseline
+
+
+
+
+4096
+
+	
+
+64
+
+	
+
+4096
+
+	
+
+Small contraction
+
+
+
+
+64
+
+	
+
+4096
+
+	
+
+4096
+
+	
+
+Skinny output
+
+
+
+
+4096
+
+	
+
+4096
+
+	
+
+64
+
+	
+
+Tall output
+
+
+
+
+1024
+
+	
+
+8192
+
+	
+
+1024
+
+	
+
+Large contraction
+
+Separately reproduce the actual batched 43×43 Monte Carlo workload.
+
+2.18 — P1: Sustained-load control.
+
+Run native and emulated workloads for at least 30–60 seconds each under otherwise identical conditions. Capture power, temperature, clocks and throughput.
+
+This would distinguish short boost-clock results from steady-state performance.
+
+2.19 — P1: Report effective throughput.
+
+Use the conventional GEMM count:
+
+𝑃
+e
+f
+f
+=
+2
+𝑀
+𝑁
+𝐾
+𝑇
+P
+eff
+	​
+
+=
+T
+2MNK
+	​
+
+
+For N = 4096:
+
+GPU
+
+	
+
+Native
+
+	
+
+Vendor emulated
+
+
+
+
+RTX 5090
+
+	
+
+1.66 TFLOPS
+
+	
+
+5.98 TFLOPS
+
+
+
+
+RTX 5070 Ti
+
+	
+
+0.73 TFLOPS
+
+	
+
+4.43 TFLOPS
+
+
+
+
+RTX 3060
+
+	
+
+0.19 TFLOPS
+
+	
+
+1.45 TFLOPS
+
+
+
+
+RTX 3050
+
+	
+
+0.13 TFLOPS
+
+	
+
+1.02 TFLOPS
+
+
+
+
+NVIDIA A2
+
+	
+
+0.061 TFLOPS
+
+	
+
+0.535 TFLOPS
+
+Call this effective FP64-equivalent GEMM throughput, not physical FP64 hardware throughput.
+
+3. Overclaim hunt
+
+These are the passages I would redline.
+
+#
+
+	
+
+Current wording
+
+	
+
+Safer replacement
+
+	
+
+Priority
+
+
+
+
+3.1
+
+	
+
+The 64-bit unlock
+
+	
+
+FP64 GEMM acceleration through low-precision arithmetic
+
+	
+
+P2
+
+
+
+
+3.2
+
+	
+
+Zero code changes
+
+	
+
+No application code changes for compatible cuBLAS-backed operations
+
+	
+
+P1
+
+
+
+
+3.3
+
+	
+
+Accuracy is not a tradeoff
+
+	
+
+Tested inputs exhibited relative differences on the order of 10⁻¹⁵
+
+	
+
+P0
+
+
+
+
+3.4
+
+	
+
+Bit-for-bit reproducible across five GPUs
+
+	
+
+Rounded reported error metrics agreed across the tested devices
+
+	
+
+P0
+
+
+
+
+3.5
+
+	
+
+Emulation is exact integer arithmetic
+
+	
+
+Integer partial products are exact within accumulator bounds; conversion and reconstruction may introduce error
+
+	
+
+P0
+
+
+
+
+3.6
+
+	
+
+Wins on large square GEMMs and loses elsewhere
+
+	
+
+Accelerated the tested large square GEMMs; results varied for other operations
+
+	
+
+P1
+
+
+
+
+3.7
+
+	
+
+Square-ish GEMMs
+
+	
+
+Tested square GEMMs
+
+	
+
+P1
+
+
+
+
+3.8
+
+	
+
+Covariance builds
+
+	
+
+Gram products and the GEMM component of covariance construction
+
+	
+
+P1
+
+
+
+
+3.9
+
+	
+
+The more crippled the card, the bigger the win
+
+	
+
+Larger relative gains were observed on these tested Ampere GPUs
+
+	
+
+P1
+
+
+
+
+3.10
+
+	
+
+Size crossover
+
+	
+
+Observed performance ordering at three sampled sizes
+
+	
+
+P1
+
+
+
+
+3.11
+
+	
+
+eigvalsh/solve
+
+	
+
+eigvalsh, unless separate solve results are published
+
+	
+
+P0
+
+
+
+
+3.12
+
+	
+
+Modern drivers fixed the native path
+
+	
+
+Substantially improved timings were observed on the newer software stack
+
+	
+
+P0
+
+
+
+
+3.13
+
+	
+
+Skinny/memory-bound GEMMs lose
+
+	
+
+The tested small-matrix batched workload was slower
+
+	
+
+P1
+
+
+
+
+3.14
+
+	
+
+JAX sidesteps crippled cuBLAS
+
+	
+
+The tested JAX configuration exhibited different performance
+
+	
+
+P0
+
+
+
+
+3.15
+
+	
+
+FP64-exact for practical purposes
+
+	
+
+Comparable to native FP64 on the tested input distribution
+
+	
+
+P0
+
+
+
+
+3.16
+
+	
+
+The one verification protocol that certifies it
+
+	
+
+A layered correctness-validation protocol
+
+	
+
+P0
+
+
+
+
+3.17
+
+	
+
+No coordinate-wise test can catch this
+
+	
+
+Shape checks do not detect all operand-orientation errors
+
+	
+
+P0
+
+
+
+
+3.18
+
+	
+
+Single runs fabricate fictional speedups
+
+	
+
+Single measurements can be misleading under contention and warm-up effects
+
+	
+
+P2
+
+
+
+
+3.19
+
+	
+
+Bit-identical histograms prove FP64 won't change results
+
+	
+
+The measured observable was invariant under the tested precision change
+
+	
+
+P0
+
+3.20 Actual table inconsistency
+
+Your N = 1024 speedup for the A2 is not approximately 2.2×:
+
+A2: 36 / 7.9 = 4.56×
+
+RTX 3060: 13.5 / 6.4 = 2.11×
+
+RTX 3050: 17.8 / 7.6 = 2.34×
+
+The A2 result is significantly better than your summary suggests.
+
+3.21 Historical comparison
+
+The claim of a 66× eigensolver rescue in December 2025 needs archived data, exact versions and reproduction conditions.
+
+Driver changes, cuSOLVER changes, PyTorch dispatch changes, workspace differences and backend algorithm selection are competing explanations. You cannot isolate the driver as the cause from a historical comparison alone.
+
+3.22 Cross-GPU bitwise reproducibility
+
+Identical scalar error values, particularly when rounded for publication, do not imply identical matrix contents.
+
+To establish output reproducibility, publish hashes of the raw FP64 result bytes generated from identical input bytes. Distinguish:
+
+Repeated-run reproducibility on one GPU.
+
+Cross-GPU reproducibility.
+
+Numerical agreement with native FP64.
+
+Correct rounding.
+
+These are four separate claims.
+
+4. Code review — ozaki_mm
+
+The implementation is fundamentally sound as an approximate, balanced-digit, fixed-point matrix multiplication algorithm. I would describe it as an educational Ozaki-I-style implementation, not a complete reproduction of NVIDIA's adaptive algorithm.
+
+4.1 Limb extraction — PASS
+No default digit-overflow bug
+
+For your default t = 7:
+
+𝛽
+=
+2
+7
+=
+128
+β=2
+7
+=128
+
+Your scaling guarantees the initial normalized values have magnitudes no greater than 0.5, assuming valid finite scaling.
+
+After rounding, the residual satisfies:
+
+∣
+𝑟
+𝑘
+∣
+≤
+1
+2
+∣r
+k
+	​
+
+∣≤
+2
+1
+	​
+
+
+The next extracted digit therefore satisfies:
+
+−
+64
+≤
+𝑑
+𝑘
+≤
+64
+−64≤d
+k
+	​
+
+≤64
+Extracted digits
+INT8 representable range
+
+Your default is safe. But t=8 can generate +128, which is not representable in signed INT8. Unchecked conversion can corrupt the limb.
+
+P0 fix: Validate t and assert each digit is in range before conversion during correctness testing.
+
+Python
+Run
+if not 1 <= t <= 7:
+    raise ValueError("t must be between 1 and 7")
+4.2 INT32 accumulation — PASS WITH BOUNDS
+
+A conservative sufficient condition preventing signed INT32 overflow is:
+
+𝐾
+𝐷
+𝐴
+𝐷
+𝐵
+≤
+2
+31
+−
+1
+KD
+A
+	​
+
+D
+B
+	​
+
+≤2
+31
+−1
+
+With your balanced digits and K = 4096:
+
+4096
+⋅
+64
+2
+=
+16
+,
+777
+,
+216
+4096⋅64
+2
+=16,777,216
+
+That is comfortably within range.
+
+For these digit bounds, the conservative maximum supported contraction length before chunking is 524,287.
+
+P1 fix: Document and enforce this bound. Do not depend on whatever overflowing or saturating behavior a particular kernel happens to implement.
+
+4.3 Truncation rule — mathematically intentional
+No off-by-one error
+
+Your one-based rule
+
+Python
+Run
+if i + j > b + 1:
+    continue
+
+retains precisely:
+
+𝑏
+(
+𝑏
++
+1
+)
+2
+=
+36
+2
+b(b+1)
+	​
+
+=36
+
+products for b = 8.
+
+36 retained
+28 omitted
+
+But the omitted products are not identically zero.
+
+The implementation discards terms based on absolute significance relative to global scaling, not relative significance to the final result.
+
+4.4 A decisive counterexample — P0
+
+Consider the following matrices, zero-padded to dimensions supported by _int_mm:
+
+𝐴
+=
+[
+1
+	
+2
+−
+33
+	
+0
+]
+A=[
+1
+	​
+
+2
+−33
+	​
+
+0
+	​
+
+]
+𝐵
+=
+[
+0
+
+
+2
+−
+33
+
+
+1
+]
+B=
+	​
+
+0
+2
+−33
+1
+	​
+
+	​
+
+
+The exact result is:
+
+𝐴
+𝐵
+=
+2
+−
+66
+.
+AB=2
+−66
+.
+
+Your scaling produces 
+𝑠
+𝐴
+=
+𝑠
+𝐵
+=
+4
+s
+A
+	​
+
+=s
+B
+	​
+
+=4. The two contributing normalized values become 
+2
+−
+35
+2
+−35
+, represented exactly by the fifth base-128 limb.
+
+But their product requires:
+
+𝑖
++
+𝑗
+=
+5
++
+5
+=
+10.
+i+j=5+5=10.
+
+Your cutoff is 9.
+
+Therefore:
+
+Correct result
+1.3553 × 10⁻²⁰
+DIY truncated result
+0
+
+Relative error: 100%.
+
+Every retained integer limb product can be perfectly correct. Every operand-layout test can pass. The final answer is still wrong.
+
+This demonstrates why the present certificate cannot establish general FP64 accuracy.
+
+4.5 Scaling errors — P0
+
+The following expression is unnecessarily fragile:
+
+Python
+Run
+ea = max(int(A.abs().max().log2().ceil().item()), 1) + 1
+
+Input
+
+	
+
+Failure mode
+
+
+
+
+All-zero matrix
+
+	
+
+log2(0) produces negative infinity; integer conversion fails
+
+
+
+
+Very small matrix
+
+	
+
+Scale is artificially forced to at least 4, losing significant digits
+
+
+
+
+Very large finite matrix
+
+	
+
+2.0 ** ea can overflow
+
+
+
+
+NaN or infinity
+
+	
+
+Invalid exponent calculation or integer conversion
+
+
+
+
+Large opposing scales
+
+	
+
+sa * sb may overflow or underflow unnecessarily
+
+
+
+
+Large within-matrix dynamic range
+
+	
+
+Small entries disappear during fixed-point conversion
+
+Recommended corrections:
+
+Explicit zero-matrix handling.
+
+Reject or fall back for nonfinite inputs.
+
+Extract exponents using frexp instead of logarithms.
+
+Avoid the artificial exponent floor.
+
+Use guarded power-of-two scaling and rescaling.
+
+Consider row-wise A scaling and column-wise B scaling.
+
+The last point is particularly important. NVIDIA's implementation uses finer-grained scaling and adaptive mantissa control rather than your whole-matrix fixed budget. 
+cuBLAS 13.0 documentation
+
+4.6 Floating-point reconstruction — P1
+
+Each INT32 partial result converts exactly to FP64.
+
+However:
+
+Python
+Run
+C += partial.to(torch.float64) * weight
+
+performs repeated FP64 additions. Those additions are not generally exact.
+
+Consider:
+
+Grouping products with identical weights.
+
+Summing from smaller to larger magnitudes.
+
+Compensated summation.
+
+A validated error-bound or fallback mechanism.
+
+None of these eliminates the need to validate the truncation separately.
+
+4.7 Column-major view — PASS
+
+The expression
+
+Python
+Run
+B.t().contiguous().t()
+
+preserves the mathematical matrix while changing its memory representation.
+
+However:
+
+Python
+Run
+B.t().contiguous()
+
+actually passes the transposed mathematical operand. Computing A @ B.T is consequently expected behavior, not necessarily a silent kernel defect.
+
+Original B
+
+Shape (2, 3)
+Stride (3, 1)
+
+B.T.contiguous()
+
+Shape (3, 2)
+Different operand
+
+Final .T
+
+Shape (2, 3)
+Stride (1, 2)
+
+PyTorch has documented layout-dependent performance issues for _int_mm. The 2.14.1 CUDA implementation also explicitly notes problems with certain transposed input combinations. 
+GitHub
+
+P0 fix: Present your observation as an operand-orientation bug encountered in your implementation and a version-sensitive layout consideration.
+
+4.8 Device and shape handling — P0
+
+This is particularly relevant to your multi-GPU laboratory:
+
+Python
+Run
+A8 = [l.cuda() for l in limbs(A / sa, t, b)]
+
+.cuda() can place tensors on the current CUDA device rather than their original device.
+
+Preserve the input device, enforce common device placement, validate FP64 dtype and ensure compatible matrix dimensions.
+
+The tagged PyTorch 2.14.1 CUDA _int_mm implementation also requires M > 16 and positive K and N divisible by eight. Padding or fallback is necessary for unsupported shapes.
+
+4.9 Is relative error of roughly 10⁻¹⁵ plausible at N = 4096?
+
+Yes, for well-scaled dense random matrices. No, as a general guarantee.
+
+Your eight limbs represent 56 fractional bits in the scaled representation. With bounded input magnitudes, exact integer partial products and benign cancellation behavior, agreement with native FP64 on the reported order of magnitude is entirely credible.
+
+The important distinction is whether the input matrices are:
+
+Well scaled.
+
+Highly heterogeneous.
+
+Cancellation dominated.
+
+Poorly conditioned for the intended downstream task.
+
+The 4096 dimension alone says very little about the final accuracy.
+
+5. Certificate protocol redesign
+
+Your CPU INT64 comparison is a good diagnostic. It should be preserved, but its scope needs to change.
+
+Level
+
+	
+
+Test
+
+	
+
+What it establishes
+
+
+
+
+C0
+
+	
+
+Shape, dtype, device, digit-range and overflow checks
+
+	
+
+Input and arithmetic prerequisites
+
+
+
+
+C1
+
+	
+
+Reconstruct original operands from their limbs
+
+	
+
+Extraction and scaling accuracy
+
+
+
+
+C2
+
+	
+
+Compare all retained integer products against exact references on small matrices
+
+	
+
+Integer kernel correctness
+
+
+
+
+C3
+
+	
+
+Compare truncated and untruncated recombination
+
+	
+
+Truncation-induced error
+
+
+
+
+C4
+
+	
+
+Compare against an independent higher-precision reference
+
+	
+
+End-to-end numerical accuracy
+
+
+
+
+C5
+
+	
+
+Adversarial inputs and deliberate bug injections
+
+	
+
+Ability to detect registered failure modes
+
+5.1 Single-pair checking
+
+P0: Your current assertion verifies one specific integer matrix product. It does not validate the other 35 products, their weights, the extraction, or the omitted terms.
+
+Call it an exact limb-product check.
+
+5.2 Independent reference
+
+P0: Native FP64 is a comparison baseline, not mathematical ground truth.
+
+Use arbitrary-precision arithmetic for small cases and selected output entries of large cases. Comparing all 36 integer products at dimension 4096 on a CPU would be unnecessarily expensive.
+
+5.3 Error contract
+
+P0: Define the metric precisely.
+
+Relative Frobenius error:
+
+𝐸
+𝐹
+=
+∥
+𝐶
+^
+−
+𝐶
+r
+e
+f
+∥
+𝐹
+∥
+𝐶
+r
+e
+f
+∥
+𝐹
+E
+F
+	​
+
+=
+∥C
+ref
+	​
+
+∥
+F
+	​
+
+∥
+C
+−C
+ref
+	​
+
+∥
+F
+	​
+
+	​
+
+
+Also report a scale-normalized error:
+
+𝐸
+𝑆
+=
+∥
+𝐶
+^
+−
+𝐶
+r
+e
+f
+∥
+𝐹
+∥
+𝐴
+∥
+𝐹
+∥
+𝐵
+∥
+𝐹
+E
+S
+	​
+
+=
+∥A∥
+F
+	​
+
+∥B∥
+F
+	​
+
+∥
+C
+−C
+ref
+	​
+
+∥
+F
+	​
+
+	​
+
+
+Handle zero denominators separately and report worst-entry discrepancies. Frobenius averages can conceal localized numerical failures.
+
+Do not label the protocol a universal mathematical certificate unless you implement a sound all-input error bound with appropriate fallback.
+
+6. Prioritized publication checklist
+Release readiness
+0 / 30 completed
+
+P0 — Before publishing
+
+Verify loaded cuBLAS version and actual kernel dispatch
+Ensure native and emulated timing isolation and synchronization
+Correct ETH Zurich hardware attribution
+Replace the incorrect Ozaki reference
+Remove the unsupported Feng theorem application
+Remove universal JAX and bitwise-reproducibility claims
+Qualify FP64 accuracy and supported input conditions
+Fix zero, extreme exponent and nonfinite scaling behavior
+Fix device placement and validate supported shapes
+Enforce digit range and document accumulation limits
+Add the truncation counterexample as a regression test
+Replace the single-pair certificate with layered validation
+Publish input distributions, seeds and exact error definitions
+Correct unsupported historical driver causality and solve claims
+Perform one isolated confirmation run
+
+P1 — Strengthen the benchmark
+
+Increase to 20 paired timing repetitions
+Record clocks, temperatures, power and process contention
+Report median paired speedup and dispersion
+Validate steady-state performance
+Add rectangular and batched tests
+Test wide-dynamic-range and cancellation-heavy inputs
+Measure workspace and peak VRAM usage
+Compare performant versus eager emulation
+Improve scaling and numerical reconstruction
+Correct architecture count and table arithmetic
+
+P2 — Polish the guide
+
+Publish effective GEMM throughput
+Measure energy per operation
+Pin third-party references to releases or commits
+Document private PyTorch API compatibility
+Distinguish software emulation from unlocking hardware
+7. Reviewer conclusion
+
+Your strongest defensible contribution is not the discovery of FP64 emulation. NVIDIA and the Ozaki researchers already established that.
+
+It is the combination of:
+
+Reproducible benchmarks across accessible GeForce and entry-level professional GPUs.
+
+An understandable PyTorch implementation.
+
+Empirical documentation of workload-specific performance limitations.
+
+Explicit numerical correctness tests and failure demonstrations.
+
+That makes this a useful engineering publication, particularly for independent AI and computational-science researchers without expensive FP64 accelerators.
+
+I would retain the fp64-unlock repository name and use this title:
+
+The FP64 Unlock: Benchmarking and Validating Tensor-Core FP64 Emulation on Consumer GPUs
+
+Final disposition: CHANGES REQUESTED — publishable after P0 remediation.
+
+Review limitation: I independently checked the cited literature, NVIDIA documentation, relevant GitHub repositories and tagged PyTorch source, and analyzed the supplied arithmetic. I did not execute the CUDA implementation or inspect your raw JSONL benchmark records. The reported performance measurements therefore remain author-reported rather than independently replicated.
