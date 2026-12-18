@@ -58,6 +58,40 @@ What the pattern says (six boards, two architecture families — Ampere and Blac
 - **Loses**: our tested small-batch skinny workload (200k×43×43 batched MC path) was 2–5× slower emulated.
 - **JAX**: on our tested JAX/XLA configuration, setting the cuBLAS env vars produced no observed timing change (dispatch mechanism not independently established — HLO/kernel-trace inspection would be needed for a causal claim). JAX X64 native timings were already far better than torch's native path on the 5090 (67 ms at 4096 mm in our runs), so JAX lanes often don't need this at all.
 
+## The third variable: your data's exponent distribution (fleet-verified)
+
+The decision table above uses `randn` inputs. Whether the unlock fires is not only a function of GPU and shape — it is also a function of the **dynamic range of the input values**, because int8-limb schemes like Ozaki/d884 pay cost per significant-limb pair, and the number of significant limbs grows with the spread of exponents in your data.
+
+Probe (see `qrng_gram_audit.py --float-input`): same 4096³ Gram, same processes, two input laws built from *real QRNG float mantissas* —
+
+- **narrow law**: binarized ±1 (Rademacher) — every value shares one exponent;
+- **wide law**: mantissas rescaled by seeded log-uniform exponents spanning 10⁻³⁰…10⁺³⁰.
+
+| GPU | Gram narrow (ms) | Gram wide-native (ms) | Gram wide-emulated (ms) | wide ratio | randn ratio (table above) |
+|---|---|---|---|---|---|
+| RTX 5090 | 2.2 (62 eff. TF/s) | 192 | 213 | **0.90× ✗** | 3.7× |
+| RTX 3060 | 17.2 | 720 | 748 | **0.96× ✗** | 7.6× |
+| RTX A2000 | 26.3 | 814 | 835 | **0.97× ✗** | 6.0× |
+| NVIDIA A2 | 48.1 | 2263 | 2283 | **0.99× ✗** | 8.8× |
+
+Native hardware time is data-independent (A2: 2263 ms both laws). The *emulation* cost is what moves: A2 emulated went 257 ms (randn) → 2283 ms (±30 decades) — a 8.9× degradation. Whether this is limb-count growth inside the kernel or a host-side fallback to the native path once the pre-scan sees a hostile range, we cannot isolate from kernel names alone; either way the net effect is measured and consistent on all four boards, two architecture families.
+
+Accuracy in the wide regime stayed clean on all boards (E_F ≈ 2–7e-16, both modes) — the emulation did not *break*, it just stopped being *fast*. Our DIY path, by contrast, **refuses loudly** (`AssertionError: digit out of int8 range`) rather than silently truncating — that guard is a feature of the reference implementation, keep it in yours.
+
+**Practical rule**: normalize/rescale your FP64 operands so the whole matrix occupies a narrow exponent band before enabling emulation. Workloads that already satisfy this — binarized data, conditioned uniform floats in [0,1), physical quantities in consistent units — get the table's speedups. Raw multi-scale mixtures (geology, finance raw levels, log-domain pipelines fed back to linear domain) can lose the advantage entirely.
+
+## Case study: QRNG fleet certification on consumer GPUs
+
+`qrng_gram_audit.py` runs a real analysis end-to-end: cross-correlation certification of a 559-file QRNG archive (645,632 real floats — ANU vacuum, IBM QP, id Quantique Outshift, bcrypt BCryptGenRandom, plus MT19937 as a negative control). Session matrix 4096×4096 is bootstrap-filled from the real pool (labeled as such in output); an exact no-bootstrap subset (157×4096 real values) carries the accuracy lane. The certification statistic is the Gram product C = X·Xᵀ of binarized streams; flagged by max off-diagonal |corr| with z = |C|/√L against a Bonferroni threshold.
+
+Results (4 GPUs × {native, emulated}, identical seed ⇒ bit-identical matrices):
+
+- **Bit-safety**: E_F = E_S = **exactly 0.0** in both modes on every board (±1 products are exact in FP64; the emulation cannot perturb the statistic — that is the certification-grade guarantee). The audit statistic (max off-diag 988/4096 ⇒ corr 0.24, z = 15.4) is identical across modes and hosts.
+- **True positive**: the flagged pair is the CipherStone QBERT files — a known dead channel (min-entropy 0.000) independently flagged by a completely different method (Möbius-anchor serial battery). The Gram audit catches it without any serial analysis.
+- **Speed**: the narrow-law column above — this workload class runs 20–100× faster than hardware FP64 *because the default dispatch is already on the emulation kernel*, and it is the only way consumer/pro cards reach these rates.
+
+The pitch this supports: FP64-exact certification math (correlation batteries, Gram audits, high-order moment tests) can run on $200-class cards — provided inputs stay in the narrow law, which binarized/conditioned randomness pipelines naturally do.
+
 ## DIY path (no cuBLAS 13 needed — needs whatever `torch._int_mm` supports)
 
 Ozaki Scheme I in ~35 lines of PyTorch (`bench.py:ozaki_mm`): split each FP64 matrix into base-2^7 digit "limbs" (int8), take limb-pair products on int8 tensor cores (int32 accumulation exact within bounds), recombine in FP64. With t=7, b=8: 36 `_int_mm` calls. Measured at N=4096: 43 ms on the 5090 (1.9× over native), 209 ms on the 3060 (3.5×), 486 ms on the A2 (4.7×). Vendor kernels still beat DIY ~2×.
@@ -138,7 +172,12 @@ Do not call this a mathematical certificate for all inputs — it is a layered c
     CUBLAS_EMULATE_DOUBLE_PRECISION=1 CUBLAS_EMULATION_STRATEGY=eager \
       python bench.py --out r.jsonl --iters 20 --trace        # emulated pass
 
-Requires a CUDA GPU whose torch build supports `_int_mm` (Turing+ in practice) for the DIY/validation lanes. Raw evidence (`evidence/`): `hub_5090_5070ti.jsonl` + `rtx3060_3050.jsonl` + `x99_a2.jsonl` — clean timing passes for the decision table, five SKUs, drivers as tabled; `hub_trace_5090.jsonl`, `hub_trace_5070ti.jsonl`, `rtx3060_traced.jsonl`, `x99_a2_traced.jsonl`, `x99_a2000_traced.jsonl` — 20-rep confirmation passes with kernel-name traces and nvidia-smi telemetry (`*_native_out.txt` / `*_emu_out.txt` hold the profiler text). Every row is labeled with the GPU UUID, never an index.
+Requires a CUDA GPU whose torch build supports `_int_mm` (Turing+ in practice) for the DIY/validation lanes. Raw evidence (`evidence/`): `hub_5090_5070ti.jsonl` + `rtx3060_3050.jsonl` + `x99_a2.jsonl` — clean timing passes for the decision table, five SKUs, drivers as tabled; `hub_trace_5090.jsonl`, `hub_trace_5070ti.jsonl`, `rtx3060_traced.jsonl`, `x99_a2_traced.jsonl`, `x99_a2000_traced.jsonl` — 20-rep confirmation passes with kernel-name traces and nvidia-smi telemetry (`*_native_out.txt` / `*_emu_out.txt` hold the profiler text). Every row is labeled with the GPU UUID, never an index. QRNG case study: `qrng_gram_*.jsonl` (narrow/binary law) and `qrng_f_*.jsonl` (wide float-stress law) per board, plus `qrng_pool.bin` — the 645,632-float real-QRNG pool (header: float32 count, then float64s) so the case study is reproducible without the source archive.
+
+    python qrng_gram_audit.py --pool-bin evidence/qrng_pool.bin --out q.jsonl           # narrow law (binarized)
+    CUBLAS_EMULATE_DOUBLE_PRECISION=1 CUBLAS_EMULATION_STRATEGY=eager \
+      python qrng_gram_audit.py --pool-bin evidence/qrng_pool.bin --out q.jsonl         # narrow law, emulated
+    python qrng_gram_audit.py --pool-bin evidence/qrng_pool.bin --float-input --out q.jsonl   # wide law
 
 ## Prior art & references
 
