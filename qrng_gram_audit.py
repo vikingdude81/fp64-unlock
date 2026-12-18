@@ -99,6 +99,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--streams-dir", default="/mnt/c/Users/akbon/qrng-analysis-toolkit/qrng_streams")
     ap.add_argument("--pool-bin", default=None, help="pre-exported pool binary (skips JSON scan)")
+    ap.add_argument("--float-input", action="store_true",
+                    help="use raw QRNG floats in [0,1) as matrix entries instead of binarized +/-1 "
+                         "(makes the accuracy lane non-vacuous: products of mantissas stress FP64)")
     ap.add_argument("--n-streams", type=int, default=4096)
     ap.add_argument("--length", type=int, default=4096)
     ap.add_argument("--iters", type=int, default=15)
@@ -117,21 +120,39 @@ def main():
     pool_t = torch.tensor(pool, dtype=torch.float64)
     idx = torch.randint(0, len(pool_t), (args.n_streams, args.length))
     raw = pool_t[idx].to(dev)
-    X = torch.where(raw >= 0.5, 1.0, -1.0)          # Rademacher binarization
+    if args.float_input:
+        # mantissas from real QRNG floats, exponents synthetic (seeded, +/-30
+        # decades) to give the FP64 product real dynamic range -- this is the
+        # lane where a broken emulation would actually show up.
+        g = torch.empty(args.n_streams, args.length, dtype=torch.float64)
+        g.uniform_(-30.0, 30.0)
+        g = torch.pow(10.0, g.round())
+        X = (raw - 0.5) * 2.0 * g.to(dev)
+    else:
+        X = torch.where(raw >= 0.5, 1.0, -1.0)          # Rademacher binarization
 
     # real-only subset (no bootstrap): first k full real streams stacked exactly
     k_exact = len(pool) // args.length
     Xe = None
     if k_exact >= 8:
         flat = torch.tensor(pool[: k_exact * args.length], dtype=torch.float64).to(dev)
-        Xe = torch.where(flat.view(k_exact, args.length) >= 0.5, 1.0, -1.0)
+        if args.float_input:
+            ge = torch.empty(k_exact, args.length, dtype=torch.float64)
+            ge.uniform_(-30.0, 30.0)
+            Xe = (flat.view(k_exact, args.length) - 0.5) * 2.0 * torch.pow(10.0, ge.round()).to(dev)
+        else:
+            Xe = torch.where(flat.view(k_exact, args.length) >= 0.5, 1.0, -1.0)
 
     out = {
         "mode": mode, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "torch": torch.__version__, "gpu": torch.cuda.get_device_name(0),
         "seed": args.seed, "n_streams": args.n_streams, "length": args.length,
         "pool_floats": len(pool), "exact_subset_rows": k_exact,
-        "note": "X is bootstrap-filled from real QRNG pool at session scale; exact_subset carries no bootstrap",
+        "input_mode": "float-stress" if args.float_input else "binary",
+        "note": ("float-stress lane: real QRNG mantissas x seeded synthetic exponents; "
+                 "accuracy lane is the point, z_ref is uninterpretable"
+                 if args.float_input else
+                 "X is bootstrap-filled from real QRNG pool at session scale; exact_subset carries no bootstrap"),
     }
 
     # timing: Gram at session scale
@@ -171,7 +192,9 @@ def main():
         n = C.shape[0]
         off = (C - torch.diag(torch.diag(C))).abs().max().item()
         out["max_offdiag_abs"] = off
-        out["z_ref"] = off / (n ** 0.5)
+        # z normalized by SESSION LENGTH L (variance of a ±1 inner product
+        # of length L is L), not by row count.
+        out["z_ref"] = off / (args.length ** 0.5)
 
     print(json.dumps(out, indent=2))
     with open(args.out, "a") as fh:
