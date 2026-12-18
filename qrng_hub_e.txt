@@ -1,0 +1,20 @@
+{
+  "mode": "emulated",
+  "ts": "2026-12-18T10:33:04-0800",
+  "torch": "2.14.1+cu130",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "seed": 20261218,
+  "n_streams": 4096,
+  "length": 4096,
+  "pool_floats": 645632,
+  "exact_subset_rows": 157,
+  "note": "X is bootstrap-filled from real QRNG pool at session scale; exact_subset carries no bootstrap",
+  "gram_median_ms": 2.2099439993326087,
+  "tflops_eff": 62.191147609851576,
+  "E_F_exact": 0.0,
+  "E_S_exact": 0.0,
+  "diy_ms_exact": 314.0596020002704,
+  "E_F_diy": 0.0,
+  "max_offdiag_abs": 988.0,
+  "z_ref": 78.85098418540107
+}

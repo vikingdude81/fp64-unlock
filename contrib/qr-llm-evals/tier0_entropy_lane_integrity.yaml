@@ -1,0 +1,43 @@
+# Entropy-lane integrity: is the QR arm's stream actually alive?
+# Tier-0 validity card (not a comparison). Planned — pending admin go-ahead.
+id: tier0_entropy_lane_integrity
+tier: 0
+family: distribution
+engine: thin
+status: planned
+selectable: false          # do not surface until the PR lands
+
+dataset:
+  id: entropy_stream
+  family: derived
+  revision: null           # per-job recorded stream bytes, not a public id
+  items: 0
+  est_tokens_per_sample: 0
+
+k: null
+metric_ids: [entropy_lane_pass]
+endpoints:
+  primary: [entropy_lane_pass]
+  secondary:
+    [entropy_lane_autocorr_max_z,
+     entropy_lane_spectral_flatness,
+     entropy_lane_gram_max_z,
+     entropy_lane_dead_fraction]
+paired_stat: none
+
+sesoi: {}                  # validity gate: pass/fail, no effect size
+
+requires_tier0: [entropy_stream_log]
+
+notes: >
+  Scored from the entropy bytes a job actually consumed. Three
+  pre-registered sub-tests with multiplicity control over the cohort:
+  (1) autocorrelation z battery to lag 512, Bonferroni threshold computed
+  from the cohort; (2) periodogram spectral flatness against the
+  white-theory constant exp(-gamma) = 0.5615 (finite white sequence),
+  pass inside [0.46, 0.67]; (3) all-pairs Gram cross-correlation between
+  cohort draws and reference captures, flag at Bonferroni z. A stream that
+  fails any sub-test marks the QR arm's cohort invalid for inference,
+  regardless of every other card. Detection machinery validated on a real
+  dead channel (CipherStone QBERT family: Gram z=15.4 and lag-1 z=6.9,
+  independently). Reference implementation numpy-only; GPU path optional.

@@ -166,6 +166,13 @@ Do not call this a mathematical certificate for all inputs — it is a layered c
 
 10-minute dtype-invariance control: run your simulation, cast every float tensor to float64, rerun with the same seed. If the observables you care about are unchanged under the precision bump (ours: an agent-based dynamical sim, fp32 vs fp64 occupancy histograms bit-identical for that observable), more precision will not change your results and FP64 speed is moot for it.
 
+## Contributions proposed to Entropic-Science org repos
+
+`contrib/` holds drafts for Qbert0G (offline fleet audit), qr-llm-evals
+(Tier-0 entropy-lane integrity card), and entropic.science site content.
+All are proposals only — the org repos are untouched until an explicit
+yes. Presentation brief: `PRESENTATION_entropic_2026-12-18.md`.
+
 ## Reproduce
 
     python bench.py --out r.jsonl --iters 20 --trace          # native pass (records cuBLAS version, kernel names, telemetry)
