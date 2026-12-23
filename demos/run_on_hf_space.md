@@ -1,5 +1,12 @@
 # Running the probe on a Hugging Face Space GPU (one-shot)
 
+**DONE 2026-12-23 on RTX PRO 6000 Blackwell (`gcpu-qwen4`, FP64_PROBE
+mode in entrypoint.sh): 12.3x win with `jax[cuda13]` wheels; the same
+card with `jax[cuda12]` wheels ignored the env vars bit-for-bit. RTX
+6000 Ada row still pending.** Pitfall confirmed the hard way: use
+cu13 wheels — cuBLAS 12.x cannot see the switch at all — and keep
+wheel families in separate PYTHONPATH dirs.
+
 Purpose: add a 6000-class row (RTX 6000 Ada / RTX PRO 6000 Blackwell) to
 the per-board support matrix without installing anything permanently on
 the Space. Tested shape of the procedure on the `gcpu-qwen4` Space lane
@@ -26,7 +33,7 @@ mkdir -p /tmp/jaxprobe && cd /tmp/jaxprobe
 # fetch the probe (repo is public)
 curl -sOL https://raw.githubusercontent.com/vikingdude81/fp64-unlock/master/demos/jax_hlo_fp64_probe.py
 python3 -m venv .venv
-.venv/bin/pip install -q "jax[cuda12]==0.7.*" numpy   # or cuda13 if the image ships CUDA 13
+.venv/bin/pip install -q "jax[cuda13]==0.7.*" numpy   # MUST be cu13: cuBLAS 12.x ignores the env vars entirely
 nvidia-smi -L
 JAX_ENABLE_X64=1 .venv/bin/python jax_hlo_fp64_probe.py --tag space_native > native.json
 JAX_ENABLE_X64=1 CUBLAS_EMULATE_DOUBLE_PRECISION=1 CUBLAS_EMULATION_STRATEGY=eager \
