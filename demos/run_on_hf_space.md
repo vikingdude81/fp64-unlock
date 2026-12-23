@@ -28,12 +28,12 @@ curl -sOL https://raw.githubusercontent.com/vikingdude81/fp64-unlock/master/demo
 python3 -m venv .venv
 .venv/bin/pip install -q "jax[cuda12]==0.7.*" numpy   # or cuda13 if the image ships CUDA 13
 nvidia-smi -L
-JAX_ENABLE_X64=1 .venv/bin/python jax_hlo_fp64_probe.py --out native.json
+JAX_ENABLE_X64=1 .venv/bin/python jax_hlo_fp64_probe.py --tag space_native > native.json
 JAX_ENABLE_X64=1 CUBLAS_EMULATE_DOUBLE_PRECISION=1 CUBLAS_EMULATION_STRATEGY=eager \
-  .venv/bin/python jax_hlo_fp64_probe.py --out emulated.json
-# then: copy native.json + emulated.json out (Space storage /workspace or
-# download via the repo's evidence/ convention), diff the hlo_sha256 fields,
-# and rm -rf /tmp/jaxprobe
+  .venv/bin/python jax_hlo_fp64_probe.py --tag space_emulated > emulated.json
+# then: copy native.json + emulated.json to the Space's persistent storage
+# (/data survives rebuilds; /workspace does not) or fetch via the HF Hub
+# API, diff the hlo_sha256 fields, and rm -rf /tmp/jaxprobe
 ```
 
 Expected readings to sanity-check before believing the row:
