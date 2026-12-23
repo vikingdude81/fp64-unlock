@@ -1,0 +1,24 @@
+{
+  "tag": "native-a2000",
+  "env": {
+    "CUBLAS_EMULATE_DOUBLE_PRECISION": null,
+    "CUBLAS_EMULATION_STRATEGY": null
+  },
+  "jax_version": "0.7.2",
+  "n": 4096,
+  "f64_median_s": 0.4385173949995078,
+  "f32_median_s": 0.0043340480187907815,
+  "f64_over_f32": 101.1796346275499,
+  "f64_hlo": {
+    "dot_general_ops": 0,
+    "f64_present": true,
+    "f32_present": false,
+    "convert_ops": 0,
+    "reduce_precision_ops": 0,
+    "any_sbf16_or_tf32": false,
+    "hlo_sha256": "09f0db5cd9760079",
+    "hlo_chars": 461
+  },
+  "max_rel_err_slice": 0.0,
+  "note_device_order": "CUDA device 0 on X99 = RTX A2000 12GB (nvidia-smi order: A2000, A4000, A4000); driver 595.112.07"
+}
