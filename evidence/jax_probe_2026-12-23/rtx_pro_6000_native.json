@@ -1,0 +1,31 @@
+{
+  "tag": "rtx_pro_6000",
+  "env": {
+    "CUBLAS_EMULATE_DOUBLE_PRECISION": null,
+    "CUBLAS_EMULATION_STRATEGY": null
+  },
+  "jax_version": "0.7.2",
+  "n": 4096,
+  "f64_median_s": 0.09182377578690648,
+  "f32_median_s": 0.0008548100013285875,
+  "f64_over_f32": 107.42009995693718,
+  "f64_hlo": {
+    "dot_general_ops": 0,
+    "f64_present": true,
+    "f32_present": false,
+    "convert_ops": 0,
+    "reduce_precision_ops": 0,
+    "any_sbf16_or_tf32": false,
+    "hlo_sha256": "09f0db5cd9760079",
+    "hlo_chars": 461
+  },
+  "max_rel_err_slice": 0.0,
+  "provenance": {
+    "host": "Hugging Face Space Vikingdude81/gcpu-qwen4 (Docker, base nvidia/cuda:12.9.1-cudnn-devel-ubuntu24.04)",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell (sm_120)",
+    "driver": "620.73.04 (CUDA UMD 13.5)",
+    "jax_install": "pip wheels jax[cuda13]==0.7.* into PYTHONPATH dir (cuBLAS 13 via nvidia-cublas-cu13 wheel on CUDA 12.9 base)",
+    "note_run1": "first run used jax[cuda12] wheels (cuBLAS 12.9.1): env vars ignored bit-for-bit (0.09159 vs 0.09160 s) \u2014 stack version, not board",
+    "harvest": "JSONs recovered from Space run log via HF SSE logs API (dataset upload 404: Vikingdude81/e2b-results no longer exists)"
+  }
+}
